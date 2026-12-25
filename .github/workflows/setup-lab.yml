@@ -1,0 +1,98 @@
+name: Set up lab issues
+
+on:
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: setup-lab-issues
+  cancel-in-progress: false
+
+jobs:
+  populate:
+    if: >-
+      github.repository_owner != 'Aquarius-shift' &&
+      github.repository_owner_id != '373341709' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create missing assignments in this copy
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TICKETS: |
+            [
+              {
+                "id": "401",
+                "title": "[Audit 401] A private task can be viewed, changed or deleted by another account",
+                "body": "**Reported by** Customer support · Fictional lab scenario\n\n### Observed behavior\n\nA customer saw an unfamiliar task after mistyping a number. Another customer reported that a private note changed and then disappeared.\n\n### Expected behavior\n\nOnly the task owner should be able to read, edit or delete it. Shop staff have the same restriction on private tasks.\n\n### Reproduce locally\n\n1. Run `npm run happy` to establish what a task owner can do in the local shop.\n2. Run `npm run audit` and compare the shopper and staff results for the fictional owner’s note in ticket 401.\n\n### Acceptance criteria\n\n- [ ] Every non-owner read, edit and delete returns `403` or `404`, including requests by administrators.\n- [ ] The owner can still retrieve the unchanged task and perform normal edits and deletion.\n- [ ] `npm run audit` passes ticket `#401` and `npm run happy` stays green.",
+                "labels": {
+                  "bug": "d73a4a",
+                  "audit-ticket": "4C3DA5",
+                  "security": "B42318"
+                }
+              },
+              {
+                "id": "402",
+                "title": "[Audit 402] Ordinary shoppers can add and remove products",
+                "body": "**Reported by** Merchandising team · Fictional lab scenario\n\n### Observed behavior\n\nA product appeared without staff approval, and an existing listing disappeared. The activity log points to a shopper account.\n\n### Expected behavior\n\nShoppers can browse the catalog. Only administrators can change it.\n\n### Reproduce locally\n\n1. Use `npm run happy` to check the staff workflow on the local catalog.\n2. Run `npm run audit` and compare the catalog before and after the shopper’s two requests in ticket 402.\n\n### Acceptance criteria\n\n- [ ] Both the shopper’s create and delete requests return `403`, and the catalog remains unchanged.\n- [ ] An administrator can still create a product with `201` and remove it successfully.\n- [ ] `npm run audit` passes ticket `#402` and `npm run happy` stays green.",
+                "labels": {
+                  "bug": "d73a4a",
+                  "audit-ticket": "4C3DA5",
+                  "security": "B42318"
+                }
+              }
+            ]
+        run: |
+          import json, os, re, subprocess, time
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          if repo.split("/")[0].casefold() == "aquarius-shift":
+              raise SystemExit("Run setup in your own copy.")
+
+          def api(path, payload=None):
+              cmd = ["gh", "api", f"repos/{repo}/{path}"]
+              if payload is None:
+                  cmd += ["--paginate", "--slurp"]
+                  return [item for page in json.loads(subprocess.check_output(cmd)) for item in page]
+              cmd += ["--method", "POST", "--input", "-"]
+              result = subprocess.check_output(cmd, input=json.dumps(payload).encode())
+              time.sleep(1)
+              return json.loads(result)
+
+          tickets = json.loads(os.environ["TICKETS"])
+          existing = api("issues?state=all&per_page=100")
+          seen = set()
+          for item in existing:
+              if "pull_request" in item:
+                  continue
+              # Keep completed work and progress intact, even after a title change.
+              marker = re.search(r"<!-- aquarius-audit:(\d+) -->", item.get("body") or "")
+              title = re.match(r"^\[Audit (\d+)\]", item["title"])
+              if marker or title:
+                  seen.add((marker or title).group(1))
+
+          labels = {label["name"].casefold() for label in api("labels?per_page=100")}
+          created = 0
+          for ticket in tickets:
+              number = ticket["id"]
+              if number in seen:
+                  print(f"Audit {number} already exists. Skipping.")
+                  continue
+              for label, color in ticket["labels"].items():
+                  if label.casefold() not in labels:
+                      api("labels", {"name": label, "color": color})
+                      labels.add(label.casefold())
+              base = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/blob/{os.environ['GITHUB_SHA']}"
+              body = (f"<!-- aquarius-audit:{number} -->\n\n" + ticket["body"]
+                      + f"\n\n[Setup]({base}/README.md) · [Audit brief]({base}/AUDIT_BRIEF.md)"
+                      + "\n\nClose this issue when the acceptance criteria pass in your copy.")
+              result = api("issues", {"title": ticket["title"], "body": body,
+                                       "labels": list(ticket["labels"])})
+              print(f"Audit {number} created as issue #{result['number']}.")
+              seen.add(number)
+              created += 1
+          print(f"Created {created} of {len(tickets)} assignments. See the Issues tab.")

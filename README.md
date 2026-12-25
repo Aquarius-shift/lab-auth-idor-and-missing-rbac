@@ -32,3 +32,11 @@ Accounts are made up and data lives in memory. Sign in with JSON `username` and 
 | `DELETE /api/admin/products/:id` | Admins |
 
 Requests without a valid sign-in return `401`. A signed-in user without permission gets `403`. For someone else's task, `404` is also acceptable.
+
+## Track your work on GitHub
+
+Choose **Use this template** on GitHub and open your own repository. Make sure Issues and Actions are enabled there.
+
+In your copy, open **Actions** and select **Set up lab issues**. Choose **Run workflow** on the default branch, then open **Issues**. Each assignment matches a numbered audit test. Close it when the acceptance criteria pass.
+
+You can run setup again to add missing tickets. It leaves existing issues and closed work alone. The workflow skips the Aquarius Shift organization.
